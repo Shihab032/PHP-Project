@@ -1,0 +1,464 @@
+<?php
+
+define('DB_HOST', 'localhost');
+define('DB_NAME', 'crud_app');
+define('DB_USER', 'root');
+define('DB_PASS', '');
+
+class Database {
+    private $host = DB_HOST;
+    private $db_name = DB_NAME;
+    private $username = DB_USER;
+    private $password = DB_PASS;
+    public $conn;
+
+    public function getConnection() {
+        $this->conn = null;
+        try {
+            $this->conn = new PDO(
+                "mysql:host=" . $this->host . ";dbname=" . $this->db_name, 
+                $this->username, 
+                $this->password
+            );
+            $this->conn->exec("set names utf8");
+            $this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        } catch(PDOException $exception) {
+            // If database doesn't exist, create it
+            if ($exception->getCode() == 1049) {
+                $this->createDatabase();
+            } else {
+                echo "Connection error: " . $exception->getMessage();
+            }
+        }
+        return $this->conn;
+    }
+
+    private function createDatabase() {
+        try {
+            $temp_conn = new PDO("mysql:host=" . $this->host, $this->username, $this->password);
+            $temp_conn->exec("CREATE DATABASE IF NOT EXISTS " . $this->db_name);
+            $temp_conn = null;
+            
+            $this->conn = new PDO(
+                "mysql:host=" . $this->host . ";dbname=" . $this->db_name, 
+                $this->username, 
+                $this->password
+            );
+            $this->conn->exec("set names utf8");
+            $this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            
+            $this->conn->exec("CREATE TABLE IF NOT EXISTS users (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                email VARCHAR(100) NOT NULL UNIQUE,
+                phone VARCHAR(20),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )");
+            
+            $this->conn->exec("INSERT IGNORE INTO users (name, email, phone) VALUES
+                ('John Doe', 'john@example.com', '123-456-7890'),
+                ('Jane Smith', 'jane@example.com', '098-765-4321')");
+                
+        } catch(PDOException $exception) {
+            echo "Database creation error: " . $exception->getMessage();
+        }
+    }
+}
+
+class UserRepository {
+    private $db;
+    private $table_name = "users";
+
+    public function __construct() {
+        $database = new Database();
+        $this->db = $database->getConnection();
+    }
+
+    public function create($name, $email, $phone) {
+        $query = "INSERT INTO " . $this->table_name . " (name, email, phone) VALUES (:name, :email, :phone)";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":name", $name);
+        $stmt->bindParam(":email", $email);
+        $stmt->bindParam(":phone", $phone);
+        return $stmt->execute();
+    }
+
+    public function readAll() {
+        $query = "SELECT * FROM " . $this->table_name . " ORDER BY id DESC";
+        $stmt = $this->db->prepare($query);
+        $stmt->execute();
+        return $stmt;
+    }
+
+    public function readOne($id) {
+        $query = "SELECT * FROM " . $this->table_name . " WHERE id = :id LIMIT 0,1";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":id", $id);
+        $stmt->execute();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row;
+    }
+
+    public function update($id, $name, $email, $phone) {
+        $query = "UPDATE " . $this->table_name . " SET name = :name, email = :email, phone = :phone WHERE id = :id";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":name", $name);
+        $stmt->bindParam(":email", $email);
+        $stmt->bindParam(":phone", $phone);
+        $stmt->bindParam(":id", $id);
+        return $stmt->execute();
+    }
+
+    public function delete($id) {
+        $query = "DELETE FROM " . $this->table_name . " WHERE id = :id";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":id", $id);
+        return $stmt->execute();
+    }
+}
+
+$userRepo = new UserRepository();
+$message = '';
+
+if ($_POST) {
+    $id = isset($_POST["id"]) ? $_POST["id"] : "";
+    $name = trim($_POST["name"]);
+    $email = trim($_POST["email"]);
+    $phone = trim($_POST["phone"]);
+
+    if (!empty($name) && !empty($email)) {
+        if (empty($id)) {
+      
+            if ($userRepo->create($name, $email, $phone)) {
+                $message = "<div class='alert success'>User created successfully!</div>";
+            } else {
+                $message = "<div class='alert error'>Unable to create user. Email might already exist.</div>";
+            }
+        } else {
+         
+            if ($userRepo->update($id, $name, $email, $phone)) {
+                $message = "<div class='alert success'>User updated successfully!</div>";
+            } else {
+                $message = "<div class='alert error'>Unable to update user.</div>";
+            }
+        }
+    } else {
+        $message = "<div class='alert error'>Please fill in all required fields.</div>";
+    }
+}
+
+if (isset($_GET['delete'])) {
+    $id = $_GET['delete'];
+    if ($userRepo->delete($id)) {
+        $message = "<div class='alert success'>User deleted successfully!</div>";
+    } else {
+        $message = "<div class='alert error'>Unable to delete user.</div>";
+    }
+}
+
+$edit_user = null;
+if (isset($_GET['edit'])) {
+    $id = $_GET['edit'];
+    $edit_user = $userRepo->readOne($id);
+}
+
+$stmt = $userRepo->readAll();
+$num = $stmt->rowCount();
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PHP CRUD Application</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background-color: #f5f7fa;
+            color: #333;
+            line-height: 1.6;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #fff;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+        
+        header {
+            background: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+        
+        .subtitle {
+            font-size: 1.2rem;
+            opacity: 0.9;
+        }
+        
+        .content {
+            display: flex;
+            flex-wrap: wrap;
+            padding: 20px;
+        }
+        
+        .form-section {
+            flex: 1;
+            min-width: 300px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 8px;
+            margin-right: 20px;
+        }
+        
+        .list-section {
+            flex: 2;
+            min-width: 400px;
+        }
+        
+        .form-title {
+            font-size: 1.5rem;
+            margin-bottom: 20px;
+            color: #6a11cb;
+            border-bottom: 2px solid #6a11cb;
+            padding-bottom: 10px;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #555;
+        }
+        
+        input[type="text"],
+        input[type="email"] {
+            width: 100%;
+            padding: 12px 15px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+            transition: border 0.3s;
+        }
+        
+        input[type="text"]:focus,
+        input[type="email"]:focus {
+            border-color: #6a11cb;
+            outline: none;
+        }
+        
+        .btn {
+            display: inline-block;
+            padding: 12px 25px;
+            background: #6a11cb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+            transition: background 0.3s;
+        }
+        
+        .btn:hover {
+            background: #2575fc;
+        }
+        
+        .btn-cancel {
+            background: #888;
+            margin-left: 10px;
+        }
+        
+        .btn-cancel:hover {
+            background: #666;
+        }
+        
+        .btn-delete {
+            background: #e74c3c;
+            padding: 8px 15px;
+            font-size: 14px;
+        }
+        
+        .btn-delete:hover {
+            background: #c0392b;
+        }
+        
+        .btn-edit {
+            background: #2ecc71;
+            padding: 8px 15px;
+            font-size: 14px;
+            margin-right: 5px;
+        }
+        
+        .btn-edit:hover {
+            background: #27ae60;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        
+        th, td {
+            padding: 15px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        
+        th {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #6a11cb;
+        }
+        
+        tr:hover {
+            background-color: #f5f7fa;
+        }
+        
+        .alert {
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 6px;
+            font-weight: 500;
+        }
+        
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        .empty-message {
+            text-align: center;
+            padding: 30px;
+            color: #777;
+            font-style: italic;
+        }
+        
+        @media (max-width: 768px) {
+            .content {
+                flex-direction: column;
+            }
+            
+            .form-section {
+                margin-right: 0;
+                margin-bottom: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+           <h1>PHP Project</h1>
+            <p class="subtitle">Create, Read, Update & Delete Users</p>
+            <p class="subtitle">Enjoy The Code Sir  :)</p>
+        </header>
+        
+        <div class="content">
+            <div class="form-section">
+                <h2 class="form-title"><?php echo $edit_user ? 'Edit User' : 'Add New User'; ?></h2>
+                
+                <?php echo $message; ?>
+                
+                <form method="post" action="">
+                    <?php if ($edit_user): ?>
+                        <input type="hidden" name="id" value="<?php echo $edit_user['id']; ?>">
+                    <?php endif; ?>
+                    
+                    <div class="form-group">
+                        <label for="name">Name *</label>
+                        <input type="text" id="name" name="name" required 
+                            value="<?php echo $edit_user ? $edit_user['name'] : ''; ?>">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="email">Email *</label>
+                        <input type="email" id="email" name="email" required 
+                            value="<?php echo $edit_user ? $edit_user['email'] : ''; ?>">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="phone">Phone</label>
+                        <input type="text" id="phone" name="phone" 
+                            value="<?php echo $edit_user ? $edit_user['phone'] : ''; ?>">
+                    </div>
+                    
+                    <button type="submit" class="btn">
+                        <?php echo $edit_user ? 'Update User' : 'Add User'; ?>
+                    </button>
+                    
+                    <?php if ($edit_user): ?>
+                        <a href="index.php" class="btn btn-cancel">Cancel</a>
+                    <?php endif; ?>
+                </form>
+            </div>
+            
+            <div class="list-section">
+                <h2 class="form-title">User List</h2>
+                
+                <?php if ($num > 0): ?>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Phone</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php while ($row = $stmt->fetch(PDO::FETCH_ASSOC)): ?>
+                                <tr>
+                                    <td><?php echo $row['id']; ?></td>
+                                    <td><?php echo htmlspecialchars($row['name']); ?></td>
+                                    <td><?php echo htmlspecialchars($row['email']); ?></td>
+                                    <td><?php echo htmlspecialchars($row['phone']); ?></td>
+                                    <td>
+                                        <a href="?edit=<?php echo $row['id']; ?>" class="btn btn-edit">Edit</a>
+                                        <a href="?delete=<?php echo $row['id']; ?>" class="btn btn-delete" 
+                                           onclick="return confirm('Are you sure you want to delete this user?')">Delete</a>
+                                    </td>
+                                </tr>
+                            <?php endwhile; ?>
+                        </tbody>
+                    </table>
+                <?php else: ?>
+                    <div class="empty-message">
+                        <p>No users found. Please add some users.</p>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
